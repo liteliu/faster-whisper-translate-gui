@@ -10,6 +10,11 @@ import queue
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
+try:
+    from opencc import OpenCC
+except ImportError:
+    pass
+
 class BatchTranslateGUI:
     def __init__(self, root):
         self.root = root
@@ -31,6 +36,20 @@ class BatchTranslateGUI:
         self.is_cancelled = False
         self.current_process = None
         self.log_queue = queue.Queue()
+        
+        # 載入歷史選取的資料夾
+        last_folder = self.script_dir
+        if os.path.exists(self.progress_file):
+            try:
+                with open(self.progress_file, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                    if data and "last_folder" in data:
+                        path_val = data["last_folder"]
+                        if os.path.exists(path_val):
+                            last_folder = path_val
+            except Exception:
+                pass
+        self.last_folder = last_folder
         
         self.setup_styles()
         self.build_ui()
@@ -103,7 +122,7 @@ class BatchTranslateGUI:
         folder_select_frame = tk.Frame(folder_card, bg=self.colors["card"])
         folder_select_frame.pack(fill=tk.X)
         
-        self.folder_var = tk.StringVar(value=self.script_dir)
+        self.folder_var = tk.StringVar(value=self.last_folder)
         self.folder_entry = tk.Entry(folder_select_frame, textvariable=self.folder_var, bg="#313244", fg=self.colors["text"], insertbackground=self.colors["text"], relief="flat", font=("Segoe UI", 10))
         self.folder_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=4, padx=(0, 10))
         
@@ -158,6 +177,32 @@ class BatchTranslateGUI:
         ignore_chk = ttk.Checkbutton(grid_frame, text="忽略歷史翻譯進度記錄 (重新掃描所有檔案)", variable=self.ignore_history_var, style="TCheckbutton")
         ignore_chk.grid(row=3, column=0, columnspan=4, sticky=tk.W, pady=5)
         
+        # G. 簡繁轉換設定
+        self.opencc_enable_var = tk.BooleanVar(value=False)
+        self.opencc_enable_chk = ttk.Checkbutton(grid_frame, text="啟用簡繁轉換 (OpenCC)", variable=self.opencc_enable_var, style="TCheckbutton", command=self.toggle_opencc_mode)
+        self.opencc_enable_chk.grid(row=4, column=0, columnspan=2, sticky=tk.W, pady=5)
+        
+        ttk.Label(grid_frame, text="轉換方式:", background=self.colors["card"]).grid(row=4, column=2, sticky=tk.W, pady=5, padx=(0, 10))
+        self.opencc_mode_var = tk.StringVar()
+        self.opencc_modes = {
+            "簡體 ➔ 台灣正體 (含詞彙轉換)": "s2twp",
+            "簡體 ➔ 繁體字對字": "s2t",
+            "簡體 ➔ 香港繁體 (含詞彙轉換)": "s2hk",
+            "繁體 ➔ 簡體": "t2s"
+        }
+        self.opencc_mode_combo = ttk.Combobox(
+            grid_frame, 
+            textvariable=self.opencc_mode_var, 
+            values=list(self.opencc_modes.keys()), 
+            state="readonly", 
+            width=28
+        )
+        self.opencc_mode_combo.set("簡體 ➔ 台灣正體 (含詞彙轉換)")
+        self.opencc_mode_combo.grid(row=4, column=3, columnspan=2, sticky=tk.W, pady=5)
+        
+        # 初始狀態為禁用
+        self.toggle_opencc_mode()
+        
         # 3. 進度與控制卡片
         control_card = ttk.Frame(main_container, style="Card.TFrame", padding=15)
         control_card.pack(fill=tk.X, pady=(0, 10))
@@ -211,6 +256,12 @@ class BatchTranslateGUI:
         if selected:
             self.folder_var.set(selected)
             
+    def toggle_opencc_mode(self):
+        if self.opencc_enable_var.get():
+            self.opencc_mode_combo.configure(state="readonly")
+        else:
+            self.opencc_mode_combo.configure(state="disabled")
+            
     def clear_logs(self):
         self.log_text.delete("1.0", tk.END)
         
@@ -255,6 +306,18 @@ class BatchTranslateGUI:
             messagebox.showerror("錯誤", f"找不到 {self.infer_exe}！請確保此程式與 infer.exe 放在同一個目錄中。")
             return
             
+        if self.opencc_enable_var.get():
+            try:
+                from opencc import OpenCC
+            except ImportError:
+                messagebox.showerror(
+                    "缺少必要套件", 
+                    "您啟用了簡繁轉換，但系統找不到 'opencc-python-reimplemented' 套件。\n\n"
+                    "請在終端機 (PowerShell/CMD) 執行以下指令進行安裝：\n"
+                    "pip install opencc-python-reimplemented"
+                )
+                return
+                
         self.is_running = True
         self.is_cancelled = False
         self.start_btn.configure(state=tk.DISABLED)
@@ -304,6 +367,9 @@ class BatchTranslateGUI:
                     self.append_log(f"📋 載入歷史翻譯進度，共 {len(completed_files)} 個檔案已完成。", "cyan")
                 except Exception as e:
                     self.append_log(f"⚠️ 讀取歷史進度檔失敗，將重新建立紀錄: {str(e)}", "yellow")
+            
+            # 2. 儲存當前資料夾路徑至歷史紀錄
+            self.save_last_folder(target_folder, completed_files)
             
             # 2. 遞迴掃描符合的音視頻檔案
             self.append_log("🔍 正在掃描資料夾，請稍候...", "cyan")
@@ -455,6 +521,8 @@ class BatchTranslateGUI:
                 # 檢查是否正常生成了 srt
                 if exit_code == 0 and os.path.exists(srt_path):
                     self.append_log("   [成功] 翻譯完成！", "green")
+                    if self.opencc_enable_var.get():
+                        self.perform_opencc_conversion(file_path)
                     self.record_progress(file_path, completed_files)
                     success_count += 1
                 else:
@@ -488,17 +556,65 @@ class BatchTranslateGUI:
         finally:
             self.log_queue.put(("done", None))
             
+    def perform_opencc_conversion(self, file_path):
+        """對產生的字幕檔案進行簡繁轉換"""
+        try:
+            from opencc import OpenCC
+        except ImportError:
+            self.append_log("   [錯誤] 找不到 opencc-python-reimplemented 套件，無法進行簡繁轉換！", "red")
+            return
+            
+        try:
+            friendly_name = self.opencc_mode_var.get()
+            config_name = self.opencc_modes.get(friendly_name, "s2twp")
+            cc = OpenCC(config_name)
+            
+            base_dir = os.path.dirname(file_path)
+            file_name = os.path.basename(file_path)
+            base_name = os.path.splitext(file_name)[0]
+            
+            # 依據所勾選/設定的輸出格式列表，處理所有對應的字幕檔
+            formats = self.formats_var.get().split(",")
+            converted_files = []
+            
+            for fmt in formats:
+                fmt = fmt.strip()
+                sub_path = os.path.join(base_dir, f"{base_name}.{fmt}")
+                if os.path.exists(sub_path):
+                    self.append_log(f"   [轉換] 正在處理 {fmt} 簡繁轉換 ({friendly_name})...", "subtext")
+                    # 以 UTF-8 格式讀取與寫入
+                    with open(sub_path, "r", encoding="utf-8", errors="ignore") as f:
+                        text = f.read()
+                    
+                    converted_text = cc.convert(text)
+                    
+                    with open(sub_path, "w", encoding="utf-8") as f:
+                        f.write(converted_text)
+                    converted_files.append(fmt)
+            
+            if converted_files:
+                self.append_log(f"   [成功] 簡繁轉換完成！已處理格式: {', '.join(converted_files)}", "green")
+            else:
+                self.append_log("   [警告] 未找到生成的字幕檔案以進行簡繁轉換。", "yellow")
+        except Exception as e:
+            self.append_log(f"   [錯誤] 簡繁轉換失敗: {str(e)}", "red")
+
+    def save_last_folder(self, folder_path, completed_files):
+        """保存當前選取的資料夾與已完成進度"""
+        try:
+            with open(self.progress_file, "w", encoding="utf-8") as f:
+                json.dump({
+                    "last_folder": folder_path,
+                    "completed_files": sorted(list(completed_files.values()))
+                }, f, indent=4, ensure_ascii=False)
+        except Exception:
+            pass
+
     def record_progress(self, file_path, completed_files):
         """將已完成檔案紀錄至 progress 檔案"""
         norm_path = file_path.replace("/", "\\").lower()
         completed_files[norm_path] = file_path
-        try:
-            with open(self.progress_file, "w", encoding="utf-8") as f:
-                json.dump({
-                    "completed_files": sorted(list(completed_files.values()))
-                }, f, indent=4, ensure_ascii=False)
-        except Exception as e:
-            self.append_log(f"   [警告] 寫入進度檔案時失敗: {str(e)}", "yellow")
+        self.save_last_folder(self.folder_var.get(), completed_files)
 
 if __name__ == "__main__":
     # 設置高 DPI 支援 (讓 Windows 介面字體更清晰)

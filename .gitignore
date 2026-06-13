@@ -1,0 +1,9 @@
+# 預設忽略所有檔案與目錄
+*
+
+# 排除忽略（即保留並追蹤以下檔案）
+!gui_batch_translate.py
+!app_icon.ico
+!批量翻譯GUI.exe
+!README.md
+!.gitignore

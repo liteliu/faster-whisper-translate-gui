@@ -38,6 +38,10 @@ python gui_batch_translate.py
 
 ## ✨ 主要功能特點
 
+* **多模型自動切換與完整性檢查**：
+  * **任務自動對應模型**：當任務選取 **Translate (翻譯)** 時，自動對應並載入 `models/whisper-large-v2-translate-zh-v0.2-st-ct2` 模型；選取 **Transcribe (轉錄)** 時，自動對應並載入 `models/whisper-ja-1.5B-ct2` 模型。
+  * **檔案缺失彈窗提醒**：啟動前自動檢測模型目錄下 `model.bin` 以及 `config.json`, `vocabulary.json`, `tokenizer.json`, `preprocessor_config.json` 等必要的設定與分詞檔案。如果有任何檔案遺失，程式會在日誌中輸出紅色警告，並**彈出警告對話視窗**列出所有缺失檔案與對應的 Hugging Face 模型下載網址。
+  * **安全降級機制**：若檢測到對應的 `model.bin` 檔案不存在，則會安全降級回退到預設 `models/` 目錄下的模型，防止程式閃退。
 * **自動簡繁轉換 (OpenCC)**：支援整合本地端 OpenCC 簡繁體中文轉換設定與執行管道，提供多種模式（如 `簡體 ➔ 台灣正體`、`簡體 ➔ 繁體字對字`、`簡體 ➔ 香港繁體` 等）切換，預設支援台灣正體慣用詞彙轉換（例如自動將「软件」轉為「軟體」，「程序」轉為「程式」）。
 * **歷史進度與資料夾記憶**：
   * 自動載入/保存 `translation_progress.json`。中途手動中斷或關閉後，下次再次啟動時會從先前未完成的檔案開始。

@@ -478,8 +478,8 @@ class BatchTranslateGUI:
                 
                 if os.path.isdir(model_dir):
                     for req_file in required_files:
-                        file_path = os.path.join(model_dir, req_file)
-                        if not os.path.exists(file_path):
+                        check_path = os.path.join(model_dir, req_file)
+                        if not os.path.exists(check_path):
                             missing_files.append(req_file)
                 else:
                     missing_files = required_files.copy()

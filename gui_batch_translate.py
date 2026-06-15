@@ -465,6 +465,60 @@ class BatchTranslateGUI:
                     f"--task={self.task_var.get()}"
                 ]
                 
+                # 判斷並解析對應任務的模型路徑
+                task = self.task_var.get()
+                model_name = "whisper-large-v2-translate-zh-v0.2-st-ct2" if task == "translate" else "whisper-ja-1.5B-ct2"
+                model_dir = os.path.join(self.script_dir, "models", model_name)
+                
+                selected_model_path = None
+                
+                # 檢查模型目錄及檔案完整性
+                required_files = ["model.bin", "config.json", "vocabulary.json", "tokenizer.json", "preprocessor_config.json"]
+                missing_files = []
+                
+                if os.path.isdir(model_dir):
+                    for req_file in required_files:
+                        file_path = os.path.join(model_dir, req_file)
+                        if not os.path.exists(file_path):
+                            missing_files.append(req_file)
+                else:
+                    missing_files = required_files.copy()
+                
+                # 如果有缺檔案，則發出警告提示
+                if missing_files:
+                    download_url = (
+                        "https://huggingface.co/chickenrice0721/whisper-large-v2-translate-zh-v0.2-st-ct2"
+                        if task == "translate" else
+                        "https://huggingface.co/Jim6789/whisper-ja-1.5B-ct2"
+                    )
+                    msg = (
+                        f"   [警告] 偵測到模型資料夾 {model_name} 缺少以下必要檔案：\n"
+                        f"          {', '.join(missing_files)}\n"
+                        f"          請前往以下網址下載完整檔案並放入該資料夾中：\n"
+                        f"          下載網址: {download_url}"
+                    )
+                    self.append_log(msg, "red")
+                    
+                    # 在 GUI 主執行緒非同步彈出警告框
+                    self.root.after(0, lambda: messagebox.showwarning(
+                        "缺少模型檔案",
+                        f"偵測到模型資料夾缺少必要的模型或設定檔！\n\n"
+                        f"缺少檔案：{', '.join(missing_files)}\n\n"
+                        f"請前往以下網址下載完整檔案並放入 {model_name} 資料夾中：\n"
+                        f"{download_url}"
+                    ))
+                
+                # 判斷是否要使用該子目錄（只有在 model.bin 存在時才使用它，否則降級為預設 models 目錄）
+                if not os.path.isdir(model_dir) or "model.bin" in missing_files:
+                    self.append_log(f"   [提示] 因缺少 model.bin，將使用預設 models 資料夾模型。", "yellow")
+                    selected_model_path = None
+                else:
+                    selected_model_path = model_dir
+                    self.append_log(f"   [系統] 使用對應任務之模型: {model_name}", "cyan")
+                
+                if selected_model_path:
+                    cmd.append(f"--model_name_or_path={selected_model_path}")
+                
                 if self.batch_var.get():
                     cmd.append("--enable_batching")
                     cmd.append("--max_batch_size=8")
